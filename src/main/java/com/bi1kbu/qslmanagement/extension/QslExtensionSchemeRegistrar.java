@@ -18,41 +18,81 @@ import com.bi1kbu.qslmanagement.extension.model.StationCard;
 import com.bi1kbu.qslmanagement.extension.model.StationEquipment;
 import com.bi1kbu.qslmanagement.extension.model.StationProfile;
 import com.bi1kbu.qslmanagement.extension.model.SystemSetting;
+import java.util.List;
+import org.pf4j.PluginClassLoader;
 import org.springframework.stereotype.Component;
 import run.halo.app.extension.Extension;
+import run.halo.app.extension.GroupVersionKind;
 import run.halo.app.extension.SchemeManager;
 import run.halo.app.extension.index.IndexSpecs;
 
 @Component
 public class QslExtensionSchemeRegistrar {
 
+    private static final List<Class<? extends Extension>> TYPES = List.of(
+        SystemSetting.class,
+        StationProfile.class,
+        StationEquipment.class,
+        StationCard.class,
+        QsoRecord.class,
+        CardRecord.class,
+        OfflineExchangeCard.class,
+        ReceiveRecord.class,
+        ExchangeRequest.class,
+        OfflineActivity.class,
+        AddressBookEntry.class,
+        BureauEntry.class,
+        EquipmentCatalogEntry.class,
+        QslAuditLog.class,
+        QslCardRequest.class,
+        QslCardRequestQsoReservation.class,
+        ImportExportJob.class,
+        QslMigrationState.class
+    );
+
+    private final SchemeManager schemeManager;
+
     public QslExtensionSchemeRegistrar(SchemeManager schemeManager) {
-        registerWithNameIndex(schemeManager, SystemSetting.class);
-        registerWithNameIndex(schemeManager, StationProfile.class);
-        registerWithNameIndex(schemeManager, StationEquipment.class);
-        registerWithNameIndex(schemeManager, StationCard.class);
-        registerWithNameIndex(schemeManager, QsoRecord.class);
-        registerWithNameIndex(schemeManager, CardRecord.class);
-        registerWithNameIndex(schemeManager, OfflineExchangeCard.class);
-        registerWithNameIndex(schemeManager, ReceiveRecord.class);
-        registerWithNameIndex(schemeManager, ExchangeRequest.class);
-        registerWithNameIndex(schemeManager, OfflineActivity.class);
-        registerWithNameIndex(schemeManager, AddressBookEntry.class);
-        registerWithNameIndex(schemeManager, BureauEntry.class);
-        registerWithNameIndex(schemeManager, EquipmentCatalogEntry.class);
-        registerWithNameIndex(schemeManager, QslAuditLog.class);
-        registerWithNameIndex(schemeManager, QslCardRequest.class);
-        registerWithNameIndex(schemeManager, QslCardRequestQsoReservation.class);
-        registerWithNameIndex(schemeManager, ImportExportJob.class);
-        registerWithNameIndex(schemeManager, QslMigrationState.class);
+        this.schemeManager = schemeManager;
     }
 
-    private <E extends Extension> void registerWithNameIndex(SchemeManager schemeManager, Class<E> type) {
-        try {
-            schemeManager.unregister(schemeManager.get(type));
-        } catch (Exception ignored) {
-            // 忽略未注册场景，继续注册带索引的新 scheme。
+    public void register() {
+        // 两版插件共享 Halo 的类锁，防止并发启动时交错占用同一批模型。
+        synchronized (SchemeManager.class) {
+            for (var type : TYPES) {
+                var existing = schemeManager.fetch(GroupVersionKind.fromExtension(type));
+                if (existing.isEmpty() || existing.get().type() == type) {
+                    continue;
+                }
+                var owner = existing.get().type();
+                // 仅接管旧版热升级后已关闭的同名模型，不能移除 v3 的迁移模型。
+                if (!owner.getName().equals(type.getName())
+                    || !(owner.getClassLoader() instanceof PluginClassLoader loader && loader.isClosed())) {
+                    throw new IllegalStateException("模型已被占用，请先停用 v3：" + type.getSimpleName());
+                }
+            }
+            for (var type : TYPES) {
+                var existing = schemeManager.fetch(GroupVersionKind.fromExtension(type));
+                if (existing.isPresent() && existing.get().type() == type) {
+                    continue;
+                }
+                existing.ifPresent(schemeManager::unregister);
+                registerWithNameIndex(type);
+            }
         }
+    }
+
+    public void unregister() {
+        synchronized (SchemeManager.class) {
+            for (var type : TYPES) {
+                schemeManager.fetch(GroupVersionKind.fromExtension(type))
+                    .filter(scheme -> scheme.type() == type)
+                    .ifPresent(schemeManager::unregister);
+            }
+        }
+    }
+
+    private <E extends Extension> void registerWithNameIndex(Class<E> type) {
         schemeManager.register(type, specs -> specs.add(
             IndexSpecs.<E, String>single("name", String.class)
                 .unique(true)

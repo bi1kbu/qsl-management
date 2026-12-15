@@ -7,6 +7,7 @@ import com.bi1kbu.qslmanagement.api.QslAuditService;
 import com.bi1kbu.qslmanagement.api.QslCardRequestService;
 import com.bi1kbu.qslmanagement.api.QslMigrationStateService;
 import com.bi1kbu.qslmanagement.api.QslQrzAddressLookupService;
+import com.bi1kbu.qslmanagement.extension.QslExtensionSchemeRegistrar;
 import com.bi1kbu.qslmanagement.extension.model.StationProfile;
 import com.bi1kbu.qslmanagement.extension.model.SystemSetting;
 import org.slf4j.Logger;
@@ -14,6 +15,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Mono;
+import run.halo.app.core.extension.Plugin;
 import run.halo.app.extension.ReactiveExtensionClient;
 import run.halo.app.plugin.BasePlugin;
 import run.halo.app.plugin.PluginContext;
@@ -26,16 +28,19 @@ public class QslManagementPlugin extends BasePlugin {
     private static final String DEFAULT_STATION_PROFILE_NAME = "qsl-station-profile-default";
 
     private final ReactiveExtensionClient client;
+    private final QslExtensionSchemeRegistrar registrar;
     private final QslMigrationStateService migrationStateService;
     private final QslCardRequestService qslCardRequestService;
 
     public QslManagementPlugin(
         PluginContext pluginContext,
         ReactiveExtensionClient client,
-        QslCardRequestService qslCardRequestService
+        QslCardRequestService qslCardRequestService,
+        QslExtensionSchemeRegistrar registrar
     ) {
         super(pluginContext);
         this.client = client;
+        this.registrar = registrar;
         this.migrationStateService = new QslMigrationStateService(client);
         this.qslCardRequestService = qslCardRequestService;
     }
@@ -61,6 +66,25 @@ public class QslManagementPlugin extends BasePlugin {
 
     @Override
     public void start() {
+        var peer = client.fetch(Plugin.class, "qsl-management-v3").block();
+        if (peer != null) {
+            var phase = peer.getStatus() == null ? null : peer.getStatus().getPhase();
+            if (!Boolean.FALSE.equals(peer.getSpec().getEnabled())
+                || (phase != Plugin.Phase.DISABLED && phase != Plugin.Phase.STOPPED)) {
+                throw new IllegalStateException("请先停用业余无线电管理系统v3（qsl-management-v3），等待停止后再启用 2.x。");
+            }
+        }
+        try {
+            registrar.register();
+            initialize();
+        } catch (RuntimeException error) {
+            registrar.unregister();
+            throw error;
+        }
+        LOGGER.info("QSL 管理插件启动成功。");
+    }
+
+    private void initialize() {
         ensureDefaultResources()
             .then(migrationStateService.ensureMigrationState(context.getVersion()))
             .then(qslCardRequestService.reconcileReservations())
@@ -68,17 +92,12 @@ public class QslManagementPlugin extends BasePlugin {
                 "实体卡申请QSO占用修复完成：扫描={}，释放={}，保留={}",
                 result.scanned(), result.released(), result.kept()
             ))
-            .then()
-            .subscribe(
-            ignored -> {
-            },
-            error -> LOGGER.warn("初始化默认资源或修复实体卡申请占用失败：{}", error.getMessage())
-        );
-        LOGGER.info("QSL 管理插件启动成功。");
+            .block();
     }
 
     @Override
     public void stop() {
+        registrar.unregister();
         LOGGER.info("QSL 管理插件已停止。");
     }
 
@@ -89,7 +108,6 @@ public class QslManagementPlugin extends BasePlugin {
 
     private Mono<Void> ensureDefaultSystemSetting() {
         return client.fetch(SystemSetting.class, DEFAULT_SYSTEM_SETTING_NAME)
-            .then()
             .switchIfEmpty(Mono.defer(() -> {
                 var systemSetting = new SystemSetting();
                 systemSetting.setMetadata(QslApiSupport.createMetadata(DEFAULT_SYSTEM_SETTING_NAME));
@@ -146,14 +164,12 @@ public class QslManagementPlugin extends BasePlugin {
                 spec.setQrzTimeoutSeconds(30);
                 systemSetting.setSpec(spec);
                 return client.create(systemSetting)
-                    .then()
                     .onErrorResume(this::isDuplicateNameError, ignored -> Mono.empty());
-            }));
+            })).then();
     }
 
     private Mono<Void> ensureDefaultStationProfile() {
         return client.fetch(StationProfile.class, DEFAULT_STATION_PROFILE_NAME)
-            .then()
             .switchIfEmpty(Mono.defer(() -> {
                 var stationProfile = new StationProfile();
                 stationProfile.setMetadata(QslApiSupport.createMetadata(DEFAULT_STATION_PROFILE_NAME));
@@ -169,9 +185,8 @@ public class QslManagementPlugin extends BasePlugin {
                 spec.setStationRemarks("");
                 stationProfile.setSpec(spec);
                 return client.create(stationProfile)
-                    .then()
                     .onErrorResume(this::isDuplicateNameError, ignored -> Mono.empty());
-            }));
+            })).then();
     }
 
     private boolean isDuplicateNameError(Throwable error) {
