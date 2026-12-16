@@ -80,6 +80,16 @@ export const qslMenuModules: QslMenuModule[] = [
     editDependencies: [stationProfileViewPermission, toViewPermission('equipment-catalog')],
   },
   {
+    key: 'telemetry',
+    title: '用户体验改善计划',
+    group: '配置',
+    priority: 50,
+    viewPermission: toViewPermission('telemetry'),
+    editPermission: toEditPermission('telemetry'),
+    viewDependencies: [],
+    editDependencies: [toViewPermission('telemetry')],
+  },
+  {
     key: 'qso-record',
     title: '通联日志',
     group: '通联业务',

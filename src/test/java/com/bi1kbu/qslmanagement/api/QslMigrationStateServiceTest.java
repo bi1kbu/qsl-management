@@ -29,7 +29,7 @@ class QslMigrationStateServiceTest {
 
         assertEquals("2.3.22", state.getSpec().getRuntimePluginVersion());
         assertEquals("2.3.22", state.getSpec().getLastSuccessfulPluginVersion());
-        assertEquals("2", state.getSpec().getDataSchemaVersion());
+        assertEquals("3", state.getSpec().getDataSchemaVersion());
         assertEquals("BOOTSTRAPPED", state.getStatus().getLastMigrationStatus());
         verify(client).create(any(QslMigrationState.class));
     }
@@ -83,10 +83,29 @@ class QslMigrationStateServiceTest {
 
         var state = service.ensureMigrationState("2.3.24").block();
 
-        assertEquals("2", state.getSpec().getDataSchemaVersion());
-        assertEquals(1, state.getSpec().getAppliedMigrations().size());
+        assertEquals("3", state.getSpec().getDataSchemaVersion());
+        assertEquals(2, state.getSpec().getAppliedMigrations().size());
+        assertEquals("schema-3-telemetry", state.getSpec().getAppliedMigrations().get(1).getId());
         assertEquals("schema-2-qsl-card-request", state.getSpec().getAppliedMigrations().get(0).getId());
         assertEquals("SUCCESS", state.getSpec().getAppliedMigrations().get(0).getStatus());
+    }
+
+    @Test
+    void telemetrySchemaIsConfirmedOnceWithoutReapplyingCardRequests() {
+        var client = Mockito.mock(ReactiveExtensionClient.class);
+        var service = new QslMigrationStateService(client);
+        var existing = migrationState("2.3.36", "2.3.36");
+        existing.getSpec().setDataSchemaVersion("2");
+        when(client.fetch(QslMigrationState.class, QslMigrationStateService.MIGRATION_STATE_NAME))
+            .thenReturn(Mono.just(existing));
+        when(client.update(existing)).thenReturn(Mono.just(existing));
+        service.ensureMigrationState("2.3.37").block();
+        var result = service.ensureMigrationState("2.3.37").block();
+        assertEquals("2.3.37", result.getSpec().getLastSuccessfulPluginVersion());
+        assertEquals("3", result.getSpec().getDataSchemaVersion());
+        assertEquals(1, result.getSpec().getAppliedMigrations().size());
+        assertEquals("schema-3-telemetry", result.getSpec().getAppliedMigrations().getFirst().getId());
+        verify(client).update(existing);
     }
 
     private QslMigrationState migrationState(String runtimeVersion, String lastSuccessfulVersion) {
@@ -95,7 +114,7 @@ class QslMigrationStateServiceTest {
         var spec = new QslMigrationState.QslMigrationStateSpec();
         spec.setRuntimePluginVersion(runtimeVersion);
         spec.setLastSuccessfulPluginVersion(lastSuccessfulVersion);
-        spec.setDataSchemaVersion("2");
+        spec.setDataSchemaVersion("3");
         spec.setAutoMigrationEnabled(Boolean.TRUE);
         spec.setRequiresManualConfirmation(Boolean.FALSE);
         spec.setAppliedMigrations(List.of());

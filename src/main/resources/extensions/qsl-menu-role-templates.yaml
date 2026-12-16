@@ -61,11 +61,40 @@ rules:
   - apiGroups: [ "qsl-management.bi1kbu.com" ]
     resources: [ "system-settings" ]
     verbs: [ "create", "update", "patch", "delete" ]
-  - apiGroups: [ "" ]
-    resources: [ "secrets" ]
-    verbs: [ "get", "list", "create", "update", "patch" ]
   - apiGroups: [ "console.api.qsl-management.bi1kbu.com" ]
     resources: [ "notification-mails", "ai-config-tests", "qrz-credential-tests" ]
+    verbs: [ "create" ]
+---
+apiVersion: v1alpha1
+kind: Role
+metadata:
+  name: qsl-management-telemetry-view
+  labels:
+    halo.run/role-template: "true"
+  annotations:
+    rbac.authorization.halo.run/module: "QSL 菜单权限"
+    rbac.authorization.halo.run/display-name: "用户体验改善计划（只读，限超管）"
+    rbac.authorization.halo.run/ui-permissions: '["plugin:qsl-management:telemetry:view"]'
+    rbac.authorization.halo.run/dependencies: '[]'
+rules:
+  - apiGroups: [ "console.api.qsl-management.bi1kbu.com" ]
+    resources: [ "telemetry", "telemetry/*" ]
+    verbs: [ "get", "list" ]
+---
+apiVersion: v1alpha1
+kind: Role
+metadata:
+  name: qsl-management-telemetry-edit
+  labels:
+    halo.run/role-template: "true"
+  annotations:
+    rbac.authorization.halo.run/module: "QSL 菜单权限"
+    rbac.authorization.halo.run/display-name: "用户体验改善计划（编辑，限超管）"
+    rbac.authorization.halo.run/ui-permissions: '["plugin:qsl-management:telemetry:edit"]'
+    rbac.authorization.halo.run/dependencies: '["qsl-management-telemetry-view"]'
+rules:
+  - apiGroups: [ "console.api.qsl-management.bi1kbu.com" ]
+    resources: [ "telemetry" ]
     verbs: [ "create" ]
 ---
 apiVersion: v1alpha1

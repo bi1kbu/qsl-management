@@ -1,10 +1,28 @@
 # QSL 管理插件后端 API 合同
 
-更新时间：2026-07-16
+更新时间：2026-12-16
 适用插件：`qsl-management`
 目标 Halo 版本：插件声明并按 Halo `>=2.23.0` 实现
 API 版本：`v1alpha1`
 代码核验范围：`src/main/java`、`src/main/resources/extensions/qsl-menu-role-templates.yaml`
+
+## 分版本遥测
+
+控制台前缀为 `/apis/console.api.qsl-management.bi1kbu.com/v1alpha1/telemetry`。全部操作要求 Halo 登录及服务端实时超级管理员身份。角色模板 `qsl-management-telemetry-view`（只读）映射 `plugin:qsl-management:telemetry:view`，`qsl-management-telemetry-edit`（编辑）映射同节点的 `edit` 并依赖只读。两个角色均不授予原生存储或 Secret 权限。无 UC 和本站公开接口。
+
+| 方法 | 相对路径 | 权限与用途 |
+| --- | --- | --- |
+| GET | 根路径 | 只读，参与状态、版本、计划及待办 |
+| GET | `/logs`、`/logs/{id}` | 只读，日志列表和详情。页码从 1 开始，每页默认 20，最多 100 |
+| POST | `/preview` | 编辑，本地预览，不外发、不留报告 |
+| POST | `/participation` | 编辑，明确参与、停报并保留或排除统计 |
+| POST | `/retry`、`/audit-retry` | 编辑，续办参与决定、补记审计，不手动发送统计报告 |
+
+`POST /preview` 和 `GET /logs/{id}` 均返回 `requestBody`（报告的 JSON 请求正文，字符串）。列表 `GET /logs` 省略该字段。预览使用本次本地统计、临时报告编号和预计参与修订，不改变参与状态、不写日志、不向外发送。详情使用日志固定保存的报告，展示、发送和重试都采用相同的 UTF-8 JSON 序列化规则。报告正文只包含下述报告字段，不包括本站网址、请求路径、请求头、凭据或控制台响应属性。本站网址在登记时单独发送。
+
+参与请求含 `version`（设置资源版本）、`enabled`（是否参与）、`included`（是否计入统计），启用时还须传 `confirmSiteUrl`（确认的本站网址）和 `consentProtocolVersion`（明确同意的协议版本，整数 2）。续办提交当前设置版本。拒绝过期版本，网址变化暂停。已参与站点每次成功启动和服务器当地零点生成报告，首次加入不立即采样。失败按 60、180、600 秒最多重试三次，始终使用原报告编号和原始版本。
+
+站间固定目标默认为 `https://bi1kbu.com`，前缀 `/apis/telemetry.qsl.halo.run/v1alpha1/sites/{siteId}`。使用 `X-QSL-Telemetry-Key`（单站密钥），不发送 Halo 登录凭据。GET `/status` 核对身份，PUT `/participation` 登记或同步参与修订及网址，POST `/reports` 上报快照。两个写接口的 `protocolVersion`（协议版本）均为 2，报告包含 `pluginVersion`（采样时插件版本）、`reportId`（报告编号）、`revision`（参与修订）、`startedAt`（开始时间）、`completedAt`（完成时间）与 `counts`（七项数量）。数量为 `qsoTotal`（通联数）、`qsoDeleted`（保留的已删除通联数）、`paperTotal`（纸卡数）、`paperDeleted`（保留的已删除纸卡数）、`paperVoided`（作废纸卡数）、`eqslTotal`（电子卡数）和 `eqslVoided`（作废电子卡数）。接收站按 UTC 日保留每站最新一份，汇总仅取纳入站点各自的最新快照。旧记录无版本时不回填。
 
 ## 1. 目标与范围
 

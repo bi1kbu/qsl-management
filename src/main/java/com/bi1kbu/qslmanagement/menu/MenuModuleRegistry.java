@@ -19,6 +19,7 @@ public class MenuModuleRegistry {
             List.of(view("overview-dashboard"))
         ),
         module("system-settings", "系统参数", List.of(), List.of(view("system-settings"))),
+        module("telemetry", "用户体验改善计划", List.of(), List.of(view("telemetry"))),
         module(
             "station-profile",
             "通信地址、本台设备、本台卡片",

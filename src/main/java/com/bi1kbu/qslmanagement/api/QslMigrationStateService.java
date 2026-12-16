@@ -13,8 +13,9 @@ import run.halo.app.extension.ReactiveExtensionClient;
 public class QslMigrationStateService {
 
     public static final String MIGRATION_STATE_NAME = "qsl-migration-state-default";
-    private static final String DATA_SCHEMA_VERSION = "2";
+    private static final String DATA_SCHEMA_VERSION = "3";
     private static final String QSL_CARD_REQUEST_SCHEMA_MIGRATION_ID = "schema-2-qsl-card-request";
+    private static final String TELEMETRY_SCHEMA_MIGRATION_ID = "schema-3-telemetry";
     private static final String STATUS_BOOTSTRAPPED = "BOOTSTRAPPED";
     private static final String STATUS_SUCCESS = "SUCCESS";
     private static final String STATUS_PENDING = "PENDING";
@@ -89,23 +90,33 @@ public class QslMigrationStateService {
             spec.setLastSuccessfulPluginVersion(runtimePluginVersion);
             changed = true;
         }
+        boolean schemaChanged = false;
         if (nullToEmpty(spec.getDataSchemaVersion()).isBlank()) {
             spec.setDataSchemaVersion(DATA_SCHEMA_VERSION);
             changed = true;
         } else if (!DATA_SCHEMA_VERSION.equals(spec.getDataSchemaVersion())) {
             var previousSchemaVersion = spec.getDataSchemaVersion();
-            spec.setDataSchemaVersion(DATA_SCHEMA_VERSION);
-            if (spec.getAppliedMigrations().stream()
-                .noneMatch(item -> QSL_CARD_REQUEST_SCHEMA_MIGRATION_ID.equals(item.getId()))) {
-                var appliedMigrations = new ArrayList<>(spec.getAppliedMigrations());
-                appliedMigrations.add(schemaUpgradeRecord(previousSchemaVersion, DATA_SCHEMA_VERSION));
-                spec.setAppliedMigrations(List.copyOf(appliedMigrations));
+            if (!Set.of("1", "2").contains(previousSchemaVersion)) {
+                return Mono.error(new IllegalStateException("未知的数据模型版本，无法自动确认遥测模型"));
             }
+            var appliedMigrations = new ArrayList<>(spec.getAppliedMigrations());
+            if ("1".equals(previousSchemaVersion) && appliedMigrations.stream()
+                .noneMatch(item -> QSL_CARD_REQUEST_SCHEMA_MIGRATION_ID.equals(item.getId()))) {
+                appliedMigrations.add(schemaUpgradeRecord(QSL_CARD_REQUEST_SCHEMA_MIGRATION_ID,
+                    "1", "2", "注册实体 QSL 卡申请与 QSO 持久化占用模型"));
+            }
+            if (appliedMigrations.stream().noneMatch(item -> TELEMETRY_SCHEMA_MIGRATION_ID.equals(item.getId()))) {
+                appliedMigrations.add(schemaUpgradeRecord(TELEMETRY_SCHEMA_MIGRATION_ID,
+                    "2", DATA_SCHEMA_VERSION, "注册跨版本共用的遥测设置和上报日志，保留已有参与决定"));
+            }
+            spec.setAppliedMigrations(List.copyOf(appliedMigrations));
+            spec.setDataSchemaVersion(DATA_SCHEMA_VERSION);
+            schemaChanged = true;
             status.setLastMigrationStatus(STATUS_SUCCESS);
             status.setLastMigrationFromVersion(nullToEmpty(spec.getLastSuccessfulPluginVersion()));
             status.setLastMigrationToVersion(runtimePluginVersion);
             status.setLastMigrationAt(QslApiSupport.nowText());
-            status.setLastMigrationMessage("已确认实体 QSL 卡申请数据模型");
+            status.setLastMigrationMessage("已确认遥测数据模型，未自动登记站点");
             status.setLastMigrationError("");
             changed = true;
         }
@@ -133,7 +144,9 @@ public class QslMigrationStateService {
             status.setLastMigrationFromVersion(precheck.fromVersion());
             status.setLastMigrationToVersion(runtimePluginVersion);
             status.setLastMigrationAt(QslApiSupport.nowText());
-            status.setLastMigrationMessage("当前版本无需执行数据迁移");
+            if (!schemaChanged) {
+                status.setLastMigrationMessage("当前版本无需执行数据迁移");
+            }
             status.setLastMigrationError("");
             changed = true;
         } else if (precheck.hasPendingMigrations() && !STATUS_PENDING.equals(status.getLastMigrationStatus())) {
@@ -236,17 +249,18 @@ public class QslMigrationStateService {
         return record;
     }
 
-    private QslMigrationState.MigrationRecord schemaUpgradeRecord(String fromSchemaVersion, String toSchemaVersion) {
+    private QslMigrationState.MigrationRecord schemaUpgradeRecord(String id, String fromSchemaVersion,
+        String toSchemaVersion, String message) {
         var now = QslApiSupport.nowText();
         var record = new QslMigrationState.MigrationRecord();
-        record.setId(QSL_CARD_REQUEST_SCHEMA_MIGRATION_ID);
+        record.setId(id);
         record.setFromVersion(nullToEmpty(fromSchemaVersion));
         record.setToVersion(toSchemaVersion);
         record.setType(TYPE_AUTOMATIC);
         record.setStatus(STATUS_SUCCESS);
         record.setStartedAt(now);
         record.setFinishedAt(now);
-        record.setMessage("注册实体 QSL 卡申请与 QSO 持久化占用模型");
+        record.setMessage(message);
         record.setChecksum("");
         return record;
     }

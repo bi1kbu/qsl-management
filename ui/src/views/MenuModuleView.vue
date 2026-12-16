@@ -28,6 +28,7 @@ import StationCardModule from './modules/StationCardModule.vue'
 import StationEquipmentModule from './modules/StationEquipmentModule.vue'
 import StationProfileModule from './modules/StationProfileModule.vue'
 import SystemSettingsModule from './modules/SystemSettingsModule.vue'
+import TelemetryModule from './modules/TelemetryModule.vue'
 
 interface ModuleRenderer {
   component: Component
@@ -48,6 +49,11 @@ const renderer = computed<ModuleRenderer>(() => {
       return { component: OverviewDashboardModule }
     case 'system-settings':
       return { component: SystemSettingsModule }
+    case 'telemetry':
+      return {
+        component: TelemetryModule,
+        props: { editPermission: currentModule.value.editPermission },
+      }
     case 'station-profile':
       return { component: StationProfileModule }
     case 'station-equipment':

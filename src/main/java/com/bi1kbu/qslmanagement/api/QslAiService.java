@@ -372,7 +372,7 @@ public class QslAiService {
     private Mono<AiConfigurationResponse> toConfigurationResponse(SystemSetting systemSetting) {
         var spec = systemSetting.getSpec() == null ? new SystemSetting.SystemSettingSpec() : systemSetting.getSpec();
         var secretName = defaultIfBlank(spec.getAiSecretName(), DEFAULT_SECRET_NAME);
-        return client.fetch(Secret.class, secretName)
+        return client.fetch(Secret.class, QslApiSupport.businessSecretName(secretName))
             .map(secret -> !readSecretApiKey(secret).isBlank())
             .defaultIfEmpty(false)
             .map(hasApiKey -> new AiConfigurationResponse(
@@ -467,14 +467,14 @@ public class QslAiService {
                     false
                 );
             })
-            .flatMap(config -> client.fetch(Secret.class, config.secretName())
+            .flatMap(config -> client.fetch(Secret.class, QslApiSupport.businessSecretName(config.secretName()))
                 .map(secret -> config.withSecretNameConfigured(true))
                 .defaultIfEmpty(config));
     }
 
     private Mono<String> loadApiKey(String secretName) {
         var safeSecretName = defaultIfBlank(secretName, DEFAULT_SECRET_NAME);
-        return client.fetch(Secret.class, safeSecretName)
+        return client.fetch(Secret.class, QslApiSupport.businessSecretName(safeSecretName))
             .switchIfEmpty(Mono.error(new QslApiException(HttpStatus.UNPROCESSABLE_ENTITY,
                 "QSL-422-0001", "AI API Key 未配置")))
             .map(this::readSecretApiKey)
@@ -496,7 +496,7 @@ public class QslAiService {
 
     private Mono<Void> upsertApiKeySecret(String apiKey, String secretName) {
         var safeSecretName = defaultIfBlank(secretName, DEFAULT_SECRET_NAME);
-        return client.fetch(Secret.class, safeSecretName)
+        return client.fetch(Secret.class, QslApiSupport.businessSecretName(safeSecretName))
             .flatMap(secret -> {
                 secret.setType(Secret.SECRET_TYPE_OPAQUE);
                 secret.setStringData(Map.of(SECRET_API_KEY, apiKey));

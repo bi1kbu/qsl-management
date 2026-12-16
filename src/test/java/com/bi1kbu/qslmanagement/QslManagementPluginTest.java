@@ -13,6 +13,8 @@ import com.bi1kbu.qslmanagement.extension.QslExtensionSchemeRegistrar;
 import com.bi1kbu.qslmanagement.extension.model.QslMigrationState;
 import com.bi1kbu.qslmanagement.extension.model.StationProfile;
 import com.bi1kbu.qslmanagement.extension.model.SystemSetting;
+import com.bi1kbu.qslmanagement.telemetry.TelemetryOperations;
+import com.bi1kbu.qslmanagement.telemetry.TelemetryScheduler;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -38,6 +40,12 @@ class QslManagementPluginTest {
     @Mock
     QslExtensionSchemeRegistrar registrar;
 
+    @Mock
+    TelemetryOperations telemetry;
+
+    @Mock
+    TelemetryScheduler scheduler;
+
     @InjectMocks
     QslManagementPlugin plugin;
 
@@ -53,7 +61,7 @@ class QslManagementPluginTest {
         peer.getSpec().setEnabled(false);
         peer.getStatus().setPhase(Plugin.Phase.DISABLING);
         assertThatThrownBy(plugin::start).hasMessageContaining("qsl-management-v3");
-        verifyNoInteractions(registrar, qslCardRequestService);
+        verifyNoInteractions(registrar, qslCardRequestService, telemetry, scheduler);
     }
 
     @Test
@@ -70,7 +78,11 @@ class QslManagementPluginTest {
         plugin.start();
         verify(qslCardRequestService).reconcileReservations();
         verify(registrar).register();
+        verify(telemetry).indexesReady();
+        verify(scheduler).start();
         plugin.stop();
+        verify(telemetry).indexesStopped();
+        verify(scheduler).stop();
         verify(registrar).unregister();
     }
 }

@@ -18,6 +18,9 @@ import com.bi1kbu.qslmanagement.extension.model.StationCard;
 import com.bi1kbu.qslmanagement.extension.model.StationEquipment;
 import com.bi1kbu.qslmanagement.extension.model.StationProfile;
 import com.bi1kbu.qslmanagement.extension.model.SystemSetting;
+import com.bi1kbu.qslmanagement.telemetry.TelemetryReportLog;
+import com.bi1kbu.qslmanagement.telemetry.TelemetrySettings;
+import java.time.format.DateTimeFormatterBuilder;
 import java.util.List;
 import org.pf4j.PluginClassLoader;
 import org.springframework.stereotype.Component;
@@ -47,7 +50,9 @@ public class QslExtensionSchemeRegistrar {
         QslCardRequest.class,
         QslCardRequestQsoReservation.class,
         ImportExportJob.class,
-        QslMigrationState.class
+        QslMigrationState.class,
+        TelemetrySettings.class,
+        TelemetryReportLog.class
     );
 
     private final SchemeManager schemeManager;
@@ -77,7 +82,13 @@ public class QslExtensionSchemeRegistrar {
                     continue;
                 }
                 existing.ifPresent(schemeManager::unregister);
-                registerWithNameIndex(type);
+                if (type == TelemetryReportLog.class) {
+                    registerTelemetryLog();
+                } else if (type == TelemetrySettings.class) {
+                    schemeManager.register(TelemetrySettings.class);
+                } else {
+                    registerWithNameIndex(type);
+                }
             }
         }
     }
@@ -90,6 +101,19 @@ public class QslExtensionSchemeRegistrar {
                     .ifPresent(schemeManager::unregister);
             }
         }
+    }
+
+    private void registerTelemetryLog() {
+        // 保持与 3.x 相同的时间精度，切换后可继续按采样顺序重试。
+        var instant = new DateTimeFormatterBuilder().appendInstant(9).toFormatter();
+        schemeManager.register(TelemetryReportLog.class, indexes -> {
+            indexes.add(IndexSpecs.<TelemetryReportLog, String>single("spec.createdAt", String.class)
+                .indexFunc(log -> instant.format(log.getSpec().createdAt())));
+            indexes.add(IndexSpecs.<TelemetryReportLog, Integer>single("attemptCount", Integer.class)
+                .indexFunc(TelemetryReportLog::getAttemptCount));
+            indexes.add(IndexSpecs.<TelemetryReportLog, String>single("outcome", String.class)
+                .indexFunc(log -> log.getOutcome().name()));
+        });
     }
 
     private <E extends Extension> void registerWithNameIndex(Class<E> type) {

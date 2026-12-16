@@ -10,6 +10,8 @@ import com.bi1kbu.qslmanagement.api.QslQrzAddressLookupService;
 import com.bi1kbu.qslmanagement.extension.QslExtensionSchemeRegistrar;
 import com.bi1kbu.qslmanagement.extension.model.StationProfile;
 import com.bi1kbu.qslmanagement.extension.model.SystemSetting;
+import com.bi1kbu.qslmanagement.telemetry.TelemetryOperations;
+import com.bi1kbu.qslmanagement.telemetry.TelemetryScheduler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
@@ -31,18 +33,24 @@ public class QslManagementPlugin extends BasePlugin {
     private final QslExtensionSchemeRegistrar registrar;
     private final QslMigrationStateService migrationStateService;
     private final QslCardRequestService qslCardRequestService;
+    private final TelemetryOperations telemetry;
+    private final TelemetryScheduler scheduler;
 
     public QslManagementPlugin(
         PluginContext pluginContext,
         ReactiveExtensionClient client,
         QslCardRequestService qslCardRequestService,
-        QslExtensionSchemeRegistrar registrar
+        QslExtensionSchemeRegistrar registrar,
+        TelemetryOperations telemetry,
+        TelemetryScheduler scheduler
     ) {
         super(pluginContext);
         this.client = client;
         this.registrar = registrar;
         this.migrationStateService = new QslMigrationStateService(client);
         this.qslCardRequestService = qslCardRequestService;
+        this.telemetry = telemetry;
+        this.scheduler = scheduler;
     }
 
     @Bean
@@ -77,7 +85,11 @@ public class QslManagementPlugin extends BasePlugin {
         try {
             registrar.register();
             initialize();
+            telemetry.indexesReady();
+            scheduler.start();
         } catch (RuntimeException error) {
+            telemetry.indexesStopped();
+            scheduler.stop();
             registrar.unregister();
             throw error;
         }
@@ -97,6 +109,8 @@ public class QslManagementPlugin extends BasePlugin {
 
     @Override
     public void stop() {
+        telemetry.indexesStopped();
+        scheduler.stop();
         registrar.unregister();
         LOGGER.info("QSL 管理插件已停止。");
     }

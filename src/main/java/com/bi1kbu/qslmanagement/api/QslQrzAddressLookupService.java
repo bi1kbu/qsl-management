@@ -657,7 +657,7 @@ public class QslQrzAddressLookupService {
     }
 
     private Mono<CredentialSecret> loadCredentialSecret(String secretName) {
-        return client.fetch(Secret.class, secretName)
+        return client.fetch(Secret.class, QslApiSupport.businessSecretName(secretName))
             .map(secret -> new CredentialSecret(readSecretValue(secret, SECRET_PASSWORD), readSecretValue(secret,
                 SECRET_COOKIE)))
             .defaultIfEmpty(new CredentialSecret("", ""));
@@ -666,7 +666,7 @@ public class QslQrzAddressLookupService {
     private Mono<Void> upsertCredentialSecret(String secretName, String password, String cookie) {
         var safeSecretName = defaultIfBlank(secretName, DEFAULT_QRZ_COM_SECRET_NAME);
         return loadCredentialSecret(safeSecretName)
-            .flatMap(current -> client.fetch(Secret.class, safeSecretName)
+            .flatMap(current -> client.fetch(Secret.class, QslApiSupport.businessSecretName(safeSecretName))
                 .flatMap(secret -> {
                     secret.setType(Secret.SECRET_TYPE_OPAQUE);
                     secret.setStringData(secretData(current, password, cookie));
